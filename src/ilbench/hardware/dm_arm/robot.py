@@ -1,0 +1,261 @@
+from functools import cached_property
+import logging
+import time
+from typing import Any
+
+import numpy as np
+
+from lerobot.cameras.utils import make_cameras_from_configs
+from lerobot.robots import Robot
+from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
+
+from .can import ControlMode, Motor, MotorBus, MotorParam, MotorType
+from .config import DMFollowerConfig
+from .units import gripper_to_unit, unit_to_gripper
+from ...runtime.safety import Safety
+
+logger = logging.getLogger(__name__)
+
+MOTOR_LAYOUT = {
+    "joint_1": (MotorType.DM4340, 0x01, 0x11),
+    "joint_2": (MotorType.DM4340, 0x02, 0x12),
+    "joint_3": (MotorType.DM4340, 0x03, 0x13),
+    "joint_4": (MotorType.DM4310, 0x04, 0x14),
+    "joint_5": (MotorType.DM4310, 0x05, 0x15),
+    "joint_6": (MotorType.DM4310, 0x06, 0x16),
+    "gripper": (MotorType.DM4310, 0x07, 0x17),
+}
+
+JOINT_NAMES = list(MOTOR_LAYOUT)
+
+
+def follower_motors() -> dict[str, Motor]:
+    return {
+        name: Motor(motor_type, slave_id, master_id)
+        for name, (motor_type, slave_id, master_id) in MOTOR_LAYOUT.items()
+    }
+
+
+class DMFollower(Robot):
+    """DM 从臂：6 个关节 + 1 个夹爪，通过 USB-CAN 控制。"""
+
+    config_class = DMFollowerConfig
+    name = "ilbench_dm_follower"
+
+    # 机械限位，避免模型输出把关节推到结构件上
+    JOINT_LIMITS = {
+        "joint_4": (-100 / 180 * np.pi, 100 / 180 * np.pi),
+        "joint_5": (-90 / 180 * np.pi, 90 / 180 * np.pi),
+    }
+    DM4310_TORQUE_CONSTANT = 0.945
+    EMIT_VELOCITY_SCALE = 100
+    EMIT_CURRENT_SCALE = 1000
+    DM4310_SPEED = 200 / 60 * 2 * np.pi
+    DM4340_SPEED = 52.5 / 60 * 2 * np.pi
+
+    def __init__(self, config: DMFollowerConfig):
+        super().__init__(config)
+        self.config = config
+        self.motors = follower_motors()
+        self.bus: MotorBus | None = None
+        self.safety = Safety(config) if config.lower is not None else None
+        self._current: np.ndarray | None = None
+        self.cameras = make_cameras_from_configs(config.cameras or {})
+
+    @property
+    def _motors_ft(self) -> dict[str, type]:
+        return {f"{name}.pos": float for name in self.motors}
+
+    @property
+    def _cameras_ft(self) -> dict[str, tuple]:
+        return {
+            name: (camera.height, camera.width, 3)
+            for name, camera in (self.config.cameras or {}).items()
+        }
+
+    @cached_property
+    def observation_features(self) -> dict[str, type | tuple]:
+        return {**self._motors_ft, **self._cameras_ft}
+
+    @cached_property
+    def action_features(self) -> dict[str, type]:
+        return self._motors_ft
+
+    @property
+    def is_connected(self) -> bool:
+        return self.bus is not None and self.bus.is_open and all(
+            camera.is_connected for camera in self.cameras.values()
+        )
+
+    @property
+    def is_calibrated(self) -> bool:
+        return True
+
+    def calibrate(self) -> None:
+        pass
+
+    def configure(self) -> None:
+        pass
+
+    def connect(self) -> None:
+        if self.is_connected:
+            raise DeviceAlreadyConnectedError(f"{self} already connected")
+        self.bus = MotorBus(self.config.port, self.config.baudrate)
+        self.bus.connect()
+        try:
+            self._configure()
+        except Exception:
+            self.disconnect()
+            raise
+        try:
+            for camera in self.cameras.values():
+                camera.connect()
+        except Exception:
+            self.disconnect()
+            raise
+
+    def _configure(self) -> None:
+        failed = []
+        for name, motor in self.motors.items():
+            self.bus.add_motor(motor)
+            for _ in range(3):
+                self.bus.refresh_motor_status(motor)
+                time.sleep(0.01)
+            if self.bus.read_motor_param(motor, MotorParam.CTRL_MODE) is None:
+                failed.append(name)
+                continue
+            self.bus.switch_control_mode(motor, ControlMode.POS_VEL)
+            self.bus.enable(motor)
+
+        if failed:
+            self.bus.close()
+            self.bus = None
+            raise RuntimeError(
+                "DM follower motor(s) did not respond: "
+                + ", ".join(failed)
+                + ". Check 24V power, CAN wiring, serial port and motor IDs."
+            )
+
+        for name in ("joint_1", "joint_2", "joint_3"):
+            motor = self.motors[name]
+            self.bus.change_motor_param(motor, MotorParam.ACC, 10.0)
+            self.bus.change_motor_param(motor, MotorParam.DEC, -10.0)
+            self.bus.change_motor_param(motor, MotorParam.KP_APR, 200)
+            self.bus.change_motor_param(motor, MotorParam.KI_APR, 10)
+        self.bus.change_motor_param(self.motors["gripper"], MotorParam.KP_APR, 100)
+        self._home_gripper()
+
+    def _home_gripper(self) -> None:
+        gripper = self.motors["gripper"]
+        self.bus.switch_control_mode(gripper, ControlMode.VEL)
+        self.bus.control_vel(gripper, 10.0)
+        deadline = time.monotonic() + 5.0
+        while True:
+            self.bus.refresh_motor_status(gripper)
+            if gripper.torque > 1.2:
+                self.bus.control_vel(gripper, 0.0)
+                self.bus.disable(gripper)
+                self.bus.set_zero_position(gripper)
+                time.sleep(0.2)
+                self.bus.enable(gripper)
+                break
+            if time.monotonic() > deadline:
+                self.bus.control_vel(gripper, 0.0)
+                raise RuntimeError("gripper homing timed out; check gripper motor and power")
+            time.sleep(0.01)
+        self.bus.switch_control_mode(gripper, ControlMode.TORQUE_POS)
+
+    def get_observation(self) -> dict[str, Any]:
+        if not self.is_connected:
+            raise DeviceNotConnectedError(f"{self} is not connected")
+        observation: dict[str, Any] = {}
+        positions: list[float] = []
+        for name, motor in self.motors.items():
+            self.bus.refresh_motor_status(motor)
+            position = motor.position
+            if name == "gripper":
+                position = gripper_to_unit(
+                    position,
+                    self.config.gripper_open_pos,
+                    self.config.gripper_closed_pos,
+                )
+            observation[f"{name}.pos"] = position
+            positions.append(position)
+        self._current = np.asarray(positions, dtype=float)
+        for name, camera in self.cameras.items():
+            observation[name] = camera.async_read()
+        return observation
+
+    def _current_state(self) -> np.ndarray:
+        """安全门控用的上一时刻状态；get_observation 未调用时按需读取。"""
+        if self._current is None:
+            values: list[float] = []
+            for name, motor in self.motors.items():
+                self.bus.refresh_motor_status(motor)
+                position = motor.position
+                if name == "gripper":
+                    position = gripper_to_unit(
+                        position,
+                        self.config.gripper_open_pos,
+                        self.config.gripper_closed_pos,
+                    )
+                values.append(position)
+            self._current = np.asarray(values, dtype=float)
+        return self._current
+
+    def send_action(self, action: dict[str, Any]) -> dict[str, Any]:
+        if not self.is_connected:
+            raise DeviceNotConnectedError(f"{self} is not connected")
+        goals = {
+            key.removesuffix(".pos"): value
+            for key, value in action.items()
+            if key.endswith(".pos")
+        }
+        missing = set(self.motors) - set(goals)
+        if missing:
+            raise ValueError(f"missing joint targets: {sorted(missing)}")
+
+        if self.safety is not None:
+            target = np.asarray([goals[name] for name in JOINT_NAMES], dtype=float)
+            self.safety.check(target, self._current_state())
+            goals = dict(zip(JOINT_NAMES, target.tolist()))
+        self._current = np.asarray([goals[name] for name in JOINT_NAMES], dtype=float)
+
+        for name, motor in self.motors.items():
+            target = goals[name]
+            if name == "gripper":
+                target = float(np.clip(target, 0.0, 1.0))
+                self.bus.refresh_motor_status(motor)
+                self.bus.control_pos_force(
+                    motor,
+                    unit_to_gripper(target, self.config.gripper_open_pos, self.config.gripper_closed_pos),
+                    self.DM4310_SPEED * self.EMIT_VELOCITY_SCALE,
+                    self.config.max_gripper_torque / self.DM4310_TORQUE_CONSTANT * self.EMIT_CURRENT_SCALE,
+                )
+            else:
+                if name in self.JOINT_LIMITS:
+                    low, high = self.JOINT_LIMITS[name]
+                    target = float(np.clip(target, low, high))
+                self.bus.control_pos_vel(
+                    motor,
+                    target,
+                    self.config.joint_velocity_scaling * self.DM4340_SPEED,
+                )
+        return {f"{name}.pos": value for name, value in goals.items()}
+
+    def disconnect(self) -> None:
+        self._current = None
+        if self.bus is not None:
+            if self.bus.is_open:
+                for motor in self.motors.values():
+                    try:
+                        self.bus.disable(motor)
+                    except Exception:
+                        logger.exception("failed to disable %s", motor.slave_id)
+            self.bus.close()
+            self.bus = None
+        for camera in self.cameras.values():
+            try:
+                camera.disconnect()
+            except Exception:
+                logger.exception("failed to disconnect camera")

@@ -1,0 +1,10 @@
+defaults:
+  - /processor@_global_.processor: smolvla
+  - /train@_global_.train: smolvla
+  - /inference@_global_.inference: smolvla
+  - /backend@_global_.backend: lerobot
+  - _self_
+name: smolvla # [POLICY]
+plugin: ilbench.policies.smolvla:Plugin # [POLICY]
+pretrained: models/smolvla_base # [POLICY] local dir; offline mode never downloads
+native_type: smolvla # [POLICY] verify installed backend

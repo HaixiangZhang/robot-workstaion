@@ -1,0 +1,6 @@
+checkpoint: null # [POLICY]
+max_steps: 300 # [TUNE]
+execute: false # [SHARED] explicit opt-in
+
+device: cpu # [TUNE]
+split: test # [SHARED]

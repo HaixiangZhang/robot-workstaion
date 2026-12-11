@@ -1,0 +1,19 @@
+fps: 30
+episodes: 150
+# 单条 episode 录制时长与换场景复位时长（秒），传给 lerobot-record。
+episode_time_s: 60
+reset_time_s: 10
+# 续录：dataset.root 已存在时必须显式打开，避免误覆盖已有数据。
+resume: false
+# 采集结束后自动做质量检查和数据划分。
+auto_inspect: true
+# 夹爪命令文件：lerobot-record 占用 stdin，Web/第二个终端通过该文件控制夹爪。
+gripper_command_file: var/record_gripper.txt
+# episode 元数据，写入检查产物的 manifest.json。
+operator: ""
+scene: ""
+notes: ""
+quality:
+  min_episode_frames: 10
+  max_action_abs: 10.0
+  max_gap_ratio: 1.5

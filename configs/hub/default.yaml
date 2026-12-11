@@ -1,0 +1,4 @@
+# 本地离线模式：禁止从 Hugging Face Hub 下载模型/数据集，也禁止 push_to_hub 上传。
+offline: true
+# 本地模型与缓存根目录，相对路径以项目根目录为基准。
+cache_dir: models

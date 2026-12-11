@@ -1,0 +1,55 @@
+<script setup lang="ts">
+import { useStudio } from '../stores/studio'
+import { useToast } from '../composables/useToast'
+import { errorMessage } from '../lib/format'
+
+const studio = useStudio()
+const toast = useToast()
+
+async function change(event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  try {
+    await studio.setPolicy(value)
+  } catch (cause) {
+    toast.push('error', errorMessage(cause))
+  }
+}
+</script>
+
+<template>
+  <label class="policy-select">
+    <span class="policy-label">策略</span>
+    <select :value="studio.policy" :disabled="studio.loading" @change="change">
+      <option v-for="name in studio.policies" :key="name" :value="name">{{ name }}</option>
+    </select>
+  </label>
+</template>
+
+<style scoped>
+.policy-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.policy-label {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.policy-select select {
+  min-width: 104px;
+  padding: 6px 26px 6px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background-color: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 13px, calc(100% - 9px) 13px;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+</style>

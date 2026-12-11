@@ -1,0 +1,55 @@
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+
+import type { Action, LaunchPayload } from '../api/types'
+import { actionLabels, errorMessage } from '../lib/format'
+import { useStudio } from '../stores/studio'
+import { useToast } from './useToast'
+
+export function useExperiment(action: Action) {
+  const studio = useStudio()
+  const router = useRouter()
+  const toast = useToast()
+  const busy = ref(false)
+  const message = ref('')
+
+  async function validate(overrides: Record<string, unknown>) {
+    busy.value = true
+    message.value = ''
+    try {
+      const resolved = await studio.validate(overrides)
+      message.value = '配置校验通过。硬件与模型兼容性仍需在目标环境验证。'
+      toast.push('ok', '配置校验通过')
+      return resolved
+    } catch (cause) {
+      message.value = errorMessage(cause)
+      toast.push('error', message.value)
+      return null
+    } finally {
+      busy.value = false
+    }
+  }
+
+  async function launch(
+    overrides: Record<string, unknown>,
+    options: { trials?: string; confirm?: boolean } = {},
+  ) {
+    busy.value = true
+    message.value = ''
+    try {
+      const payload: LaunchPayload = { action, policy: studio.policy, overrides }
+      if (options.trials) payload.trials = options.trials
+      if (options.confirm !== undefined) payload.confirm = options.confirm
+      const job = await studio.launch(payload)
+      toast.push('ok', `${actionLabels[action] || action}已启动`)
+      await router.push({ path: '/jobs', query: { id: job.id } })
+    } catch (cause) {
+      message.value = errorMessage(cause)
+      toast.push('error', message.value)
+    } finally {
+      busy.value = false
+    }
+  }
+
+  return { studio, busy, message, validate, launch }
+}

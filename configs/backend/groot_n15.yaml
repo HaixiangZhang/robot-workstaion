@@ -1,0 +1,3 @@
+name: groot_n15
+train_command: lerobot-train
+record_command: lerobot-record

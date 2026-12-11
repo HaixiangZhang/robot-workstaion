@@ -1,0 +1,9 @@
+type: ilbench_dm_follower
+plugin: ilbench.hardware.dm_arm
+args:
+  port: /dev/com-7-tty
+  baudrate: 115200
+  joint_velocity_scaling: 1.0
+  max_gripper_torque: 1.0
+  gripper_open_pos: 0.0
+  gripper_closed_pos: -5.23

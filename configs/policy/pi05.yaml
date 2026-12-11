@@ -1,0 +1,10 @@
+defaults:
+  - /processor@_global_.processor: pi05
+  - /train@_global_.train: pi05
+  - /inference@_global_.inference: pi05
+  - /backend@_global_.backend: pi05
+  - _self_
+name: pi05 # [POLICY]
+plugin: ilbench.policies.pi05:Plugin # [POLICY]
+pretrained: null # [POLICY] local dir e.g. models/pi05_base, never a hub repo id
+native_type: pi05 # [POLICY] verify installed backend

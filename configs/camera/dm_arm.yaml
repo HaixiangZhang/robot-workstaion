@@ -1,0 +1,9 @@
+keys: ["observation.images.USB Camera"]
+devices:
+  "USB Camera":
+    type: opencv
+    index_or_path: /dev/video6
+    width: 640
+    height: 480
+    fps: 30
+    backend: 200

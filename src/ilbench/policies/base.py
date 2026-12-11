@@ -1,0 +1,6 @@
+from abc import ABC, abstractmethod
+class PolicyPlugin(ABC):
+    @abstractmethod
+    def train(self,c): ...
+    @abstractmethod
+    def runtime(self,c): ...

@@ -1,0 +1,10 @@
+defaults:
+  - /processor@_global_.processor: groot_n15
+  - /train@_global_.train: groot_n15
+  - /inference@_global_.inference: groot_n15
+  - /backend@_global_.backend: groot_n15
+  - _self_
+name: groot_n15 # [POLICY]
+plugin: ilbench.policies.groot_n15:Plugin # [POLICY]
+pretrained: null # [POLICY] local dir e.g. models/GR00T-N1.5-3B, never a hub repo id
+native_type: groot # [POLICY] verify installed backend

@@ -1,0 +1,7 @@
+repo_id: local/pick_place
+# 采集数据保存在项目根目录下的本地路径；训练/推理/检查都读取同一目录。
+root: data/recordings/pick_place
+train_fraction: 0.8
+val_fraction: 0.1
+
+split_file: null # [SHARED] freeze for comparisons

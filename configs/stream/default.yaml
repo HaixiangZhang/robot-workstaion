@@ -1,0 +1,12 @@
+enabled: true
+mode: local # local = 本机相机，push = 仅接收外部推流
+transport: mjpeg
+fps: 10
+quality: 60
+max_width: 960
+max_frame_bytes: 2000000
+ingest_token: "" # 外部推流校验令牌，留空表示不校验
+remote:
+  enabled: false # 向外转发帧的开关，接口已预留
+  push_url: ""
+  token: ""

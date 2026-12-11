@@ -1,0 +1,15 @@
+defaults:
+  - robot: dm_follower
+  - camera: dm_arm
+  - teleoperator: dm_leader
+  - task: pick_place
+  - record: default
+  - dataset: default
+  - evaluation: default
+  - safety: dm_arm
+  - logging: default
+  - hub: default
+  - stream: default
+  - policy: bc # [POLICY]
+  - _self_
+seed: 42

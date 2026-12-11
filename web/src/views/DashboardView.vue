@@ -1,0 +1,287 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+
+import AppIcon from '../components/AppIcon.vue'
+import ExperimentRibbon from '../components/ExperimentRibbon.vue'
+import JobList from '../components/JobList.vue'
+import PageHeader from '../components/PageHeader.vue'
+import type { Artifacts } from '../api/types'
+import { actionLabels } from '../lib/format'
+import { useStudio } from '../stores/studio'
+
+const studio = useStudio()
+const artifacts = ref<Artifacts | null>(null)
+const recent = computed(() => studio.jobs.slice(0, 5))
+const runningJob = computed(() => studio.running[0] ?? null)
+const activeAction = computed(() => studio.jobs[0]?.action)
+
+const datasetPath = computed(
+  () => artifacts.value?.dataset.path || String(studio.config.dataset?.root ?? '未配置'),
+)
+const datasetMeta = computed(() => {
+  const item = artifacts.value?.dataset
+  if (!item) return '读取中…'
+  if (!item.exists) return '目录不存在'
+  const parts = []
+  if (item.episodes != null) parts.push(`${item.episodes} episodes`)
+  if (item.frames != null) parts.push(`${item.frames} frames`)
+  return parts.join(' · ') || '已发现数据集'
+})
+const weightsPath = computed(
+  () => artifacts.value?.weights.latest || artifacts.value?.weights.path || 'var/jobs',
+)
+const weightsMeta = computed(() => {
+  const item = artifacts.value?.weights
+  if (!item) return '读取中…'
+  return item.count ? `${item.count} 个权重产物` : '暂无权重产物'
+})
+const jobsMeta = computed(
+  () => `${artifacts.value?.jobs.count ?? studio.jobs.length} 条运行记录 · ${studio.running.length} 条运行中`,
+)
+const configMeta = computed(() => {
+  const files = artifacts.value?.configs.files
+  return files == null ? '读取中…' : `${files} 个 YAML 配置`
+})
+
+async function loadArtifacts() {
+  try {
+    artifacts.value = await studio.artifacts()
+  } catch {
+    artifacts.value = null
+  }
+}
+
+onMounted(() => {
+  loadArtifacts()
+  studio.loadJobs()
+})
+</script>
+
+<template>
+  <PageHeader
+    title="工作台"
+    description="从数据采集到策略评估，把一次机器人实验完整地跑下来。"
+  >
+    <template #actions>
+      <RouterLink to="/jobs" class="btn ghost">运行记录</RouterLink>
+      <RouterLink to="/record" class="btn primary">
+        <AppIcon name="record" class="icon" />
+        开始采集
+      </RouterLink>
+    </template>
+  </PageHeader>
+
+  <ExperimentRibbon :jobs="studio.jobs" :active-action="activeAction" />
+
+  <div v-if="runningJob" class="running-banner">
+    <span class="running-mark"><i class="dot"></i>正在运行</span>
+    <span>{{ actionLabels[runningJob.action] || runningJob.action }} · {{ runningJob.policy }}</span>
+    <RouterLink class="banner-link" :to="{ path: '/jobs', query: { id: runningJob.id } }">
+      查看日志
+      <AppIcon name="arrow" class="icon" />
+    </RouterLink>
+  </div>
+
+  <div class="dashboard-grid">
+    <section class="panel">
+      <header class="panel-head">
+        <span class="panel-title">最近运行</span>
+        <RouterLink to="/jobs" class="quiet-link">全部记录</RouterLink>
+      </header>
+      <div class="panel-body tight panel-scroll">
+        <JobList :jobs="recent" />
+      </div>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head">
+        <span class="panel-title">产物</span>
+        <span class="mono muted">local artifacts</span>
+      </header>
+      <div class="panel-body tight panel-scroll">
+        <RouterLink to="/inspect" class="artifact-row">
+          <AppIcon name="inspect" class="artifact-icon" />
+          <span class="artifact-main">
+            <span class="artifact-line">
+              <span class="artifact-title">数据集目录</span>
+              <span class="artifact-meta">{{ datasetMeta }}</span>
+            </span>
+            <b class="artifact-path mono">{{ datasetPath }}</b>
+          </span>
+          <AppIcon name="arrow" class="artifact-arrow" />
+        </RouterLink>
+
+        <RouterLink to="/jobs" class="artifact-row">
+          <AppIcon name="train" class="artifact-icon" />
+          <span class="artifact-main">
+            <span class="artifact-line">
+              <span class="artifact-title">权重目录</span>
+              <span class="artifact-meta">{{ weightsMeta }}</span>
+            </span>
+            <b class="artifact-path mono">{{ weightsPath }}</b>
+          </span>
+          <AppIcon name="arrow" class="artifact-arrow" />
+        </RouterLink>
+
+        <RouterLink to="/jobs" class="artifact-row">
+          <AppIcon name="jobs" class="artifact-icon" />
+          <span class="artifact-main">
+            <span class="artifact-line">
+              <span class="artifact-title">运行输出</span>
+              <span class="artifact-meta">{{ jobsMeta }}</span>
+            </span>
+            <b class="artifact-path mono">{{ artifacts?.jobs.path ?? 'var/jobs' }}</b>
+          </span>
+          <AppIcon name="arrow" class="artifact-arrow" />
+        </RouterLink>
+
+        <RouterLink to="/config" class="artifact-row">
+          <AppIcon name="config" class="artifact-icon" />
+          <span class="artifact-main">
+            <span class="artifact-line">
+              <span class="artifact-title">配置目录</span>
+              <span class="artifact-meta">{{ configMeta }}</span>
+            </span>
+            <b class="artifact-path mono">{{ artifacts?.configs.path ?? 'configs' }}</b>
+          </span>
+          <AppIcon name="arrow" class="artifact-arrow" />
+        </RouterLink>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.running-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--clay);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+
+.running-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--clay);
+  font-weight: 580;
+}
+
+.banner-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--ink);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.banner-link:hover {
+  color: var(--clay);
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 20px;
+  align-items: start;
+  margin-top: 22px;
+}
+
+.panel-scroll {
+  height: 260px;
+  overflow-y: auto;
+}
+
+.artifact-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+  transition: background 150ms ease;
+}
+
+.artifact-row:last-child {
+  border-bottom: 0;
+}
+
+.artifact-row:hover {
+  background: var(--bone);
+}
+
+.artifact-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--clay);
+}
+
+.artifact-main {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.artifact-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.artifact-title {
+  font-size: 12.5px;
+  font-weight: 580;
+}
+
+.artifact-meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-path {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 540;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-arrow {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+
+.quiet-link {
+  color: var(--muted);
+  font-size: 11.5px;
+  text-decoration: none;
+}
+
+.quiet-link:hover {
+  color: var(--ink);
+}
+
+@media (max-width: 900px) {
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

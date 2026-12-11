@@ -1,0 +1,10 @@
+defaults:
+  - /processor@_global_.processor: act
+  - /train@_global_.train: act
+  - /inference@_global_.inference: act
+  - /backend@_global_.backend: lerobot
+  - _self_
+name: act # [POLICY]
+plugin: ilbench.policies.act:Plugin # [POLICY]
+pretrained: null # [POLICY] optional local dir, training from scratch needs none
+native_type: act # [POLICY] verify installed backend

@@ -1,0 +1,9 @@
+defaults:
+  - /processor@_global_.processor: bc
+  - /train@_global_.train: bc
+  - /inference@_global_.inference: bc
+  - /backend@_global_.backend: pytorch
+  - _self_
+name: bc # [POLICY]
+plugin: ilbench.policies.bc:Plugin # [POLICY]
+pretrained: null # [POLICY]
